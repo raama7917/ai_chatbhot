@@ -24,8 +24,8 @@ from config.settings import (
 from rag.document_loader import load_pdf
 from rag.text_splitter import split_document
 from rag.vector_storage import store_documents
-from rag.retriever import retrieve
 
+from graph.workflow import run_rag
 from backend.services.llm_service import generate_answer
 
 from databases.chat_repo import (
@@ -132,27 +132,10 @@ def chat(request: ChatRequest):
             request.session_id
         )
 
-        # Retrieve relevant PDF chunks
-        retrieved_documents = retrieve(
-            question,
-            top_k=4
-        )
-
-        if not retrieved_documents:
-
-            answer = (
-                "I couldn't find any relevant information. "
-                "Please upload and process a PDF document first."
-            )
-
-        else:
-
-            # Generate response with Ollama
-            answer = generate_answer(
-                question,
-                retrieved_documents,
-                history
-            )
+        # Run the LangGraph workflow
+        result = run_rag(question, history)
+        answer = result["answer"]
+        retrieved_documents = result["documents"]
 
         # Save conversation
         save_messages(
