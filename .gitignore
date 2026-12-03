@@ -1,0 +1,9 @@
+.env
+apikey.txt
+__pycache__/
+*.pyc
+pvenv/
+venv/
+croma_db/
+*.db
+.vscode/

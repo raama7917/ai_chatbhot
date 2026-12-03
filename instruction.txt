@@ -1,0 +1,12 @@
+First divide the terminal in to two parts in one run the backend and another one front end
+
+command for front and backend
+
+backend :- .\pvenv\Scripts\python.exe -m uvicorn backend.main:app --reload
+
+frontend :- python -m streamlit run frontend/app.py
+
+this project will work as chatbot which pdf you have uploded by that we can ask a question and it will give 
+answer
+
+ollama - openAI is used
