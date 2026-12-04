@@ -49,7 +49,7 @@ def rewrite_node(state: RAGState) -> dict:
         f"Return only the query. {hint}\n\n"
         f"History:\n{history}\n\nQuestion: {state['question']}"
     )
-    return {"search_query": query or state["question"]}
+    return {"search_query": state["question"]}
 
 
 # Step 2: search ChromaDB

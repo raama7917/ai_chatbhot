@@ -19,7 +19,7 @@ collection = client.get_or_create_collection(
 )
 
 
-def store_documents(chunks, filename):
+def store_documents(chunks, filename, file_hash):
 
     if not chunks:
         raise ValueError("No chunks to store.")
@@ -39,7 +39,8 @@ def store_documents(chunks, filename):
     metadatas = [
         {
             "filename": filename,
-            "page": chunk["page_number"]
+            "page": chunk["page_number"],
+            "file_hash": file_hash
         }
         for chunk in chunks
     ]
@@ -58,3 +59,9 @@ def store_documents(chunks, filename):
 def get_collection():
 
     return collection
+
+def find_document(file_hash):
+    return collection.get(
+        where={"file_hash": file_hash},
+        include=["metadatas"]
+    )

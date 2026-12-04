@@ -40,7 +40,7 @@ def generate_answer(question, retrieved_documents, history):
             "role": message["role"],
             "content": message["message"]
         }
-        for message in history[-10:]
+        for message in history[-4:]
     )
     messages.append({
         "role": "user",
@@ -52,7 +52,9 @@ def generate_answer(question, retrieved_documents, history):
 
     response = _ollama_client.chat(
         model=OLLAMA_MODEL,
-        messages=messages
+        messages=messages,
+        options={"num_predict": 400},  
+        keep_alive="30m"  
     )
 
     return response.message.content

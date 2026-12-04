@@ -1,3 +1,5 @@
+from databases.cache_repo import is_cacheable, get_cached, save_cached
+from rag.vector_storage import get_collection
 
 import shutil
 import uuid
@@ -12,6 +14,7 @@ from fastapi import (
     File,
     HTTPException
 )
+import hashlib
 
 from pydantic import BaseModel
 
@@ -23,7 +26,7 @@ from config.settings import (
 
 from rag.document_loader import load_pdf
 from rag.text_splitter import split_document
-from rag.vector_storage import store_documents
+from rag.vector_storage import store_documents, find_document
 
 from graph.workflow import run_rag
 from backend.services.llm_service import generate_answer
@@ -58,6 +61,20 @@ def upload_pdf(file: UploadFile = File(...)):
             status_code=400,
             detail="Only PDF files are allowed."
         )
+    file_hash = hashlib.sha256(file.file.read()).hexdigest()
+    file.file.seek(0)
+
+    # If already stored, skip processing
+    existing = find_document(file_hash)
+
+    if existing["ids"]:
+        metadatas = existing["metadatas"]
+        return {
+            "message": "PDF already stored. You can ask questions now.",
+            "filename": metadatas[0]["filename"],
+            "pages": len({m["page"] for m in metadatas}),
+            "chunks": len(existing["ids"])
+        }
 
     safe_filename = Path(file.filename).name
 
@@ -89,7 +106,8 @@ def upload_pdf(file: UploadFile = File(...)):
         # Store in ChromaDB
         total_chunks = store_documents(
             chunks,
-            safe_filename
+            safe_filename,
+            file_hash
         )
         print("STEP 4: Stored in ChromaDB:", total_chunks)
 
@@ -132,8 +150,22 @@ def chat(request: ChatRequest):
             request.session_id
         )
 
-        # Run the LangGraph workflow
-        result = run_rag(question, history)
+                # Changes when the model or number of stored chunks changes
+        version = f"{OLLAMA_MODEL}:{get_collection().count()}"
+        cacheable = is_cacheable(question)
+
+        result = get_cached(question, version) if cacheable else None
+
+        if result:
+            print("CACHE: hit")
+        else:
+            print("CACHE: miss")
+            result = run_rag(question, history)
+
+            # Don't save "not found" replies
+            if cacheable and result["documents"]:
+                save_cached(question, version, result["answer"], result["documents"])
+
         answer = result["answer"]
         retrieved_documents = result["documents"]
 
