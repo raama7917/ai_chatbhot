@@ -4,6 +4,13 @@ import requests
 
 from config.settings import BACKEND_URL
 
+import hashlib
+import io
+
+from faster_whisper import WhisperModel
+import wave
+
+import numpy as np
 
 # --------------------------------
 # Page configuration
@@ -22,7 +29,33 @@ st.caption(
     "Ask questions about your uploaded PDF documents."
 )
 
+@st.cache_resource
+def load_whisper():
+    return WhisperModel("base", device="cpu", compute_type="int8")
 
+def read_wav(data):
+    """Convert 16-bit WAV bytes to the format Whisper expects."""
+    with wave.open(io.BytesIO(data), "rb") as wav:
+        rate = wav.getframerate()
+        channels = wav.getnchannels()
+        frames = wav.readframes(wav.getnframes())
+
+    samples = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+
+    # Mix stereo down to mono
+    if channels > 1:
+        samples = samples.reshape(-1, channels).mean(axis=1)
+
+    # Whisper needs 16,000 samples per second
+    if rate != 16000:
+        new_length = int(len(samples) * 16000 / rate)
+        samples = np.interp(
+            np.linspace(0, len(samples), new_length, endpoint=False),
+            np.arange(len(samples)),
+            samples
+        ).astype(np.float32)
+
+    return samples
 # --------------------------------
 # Session management
 # --------------------------------
@@ -166,9 +199,29 @@ for message in messages:
 # User chat input
 # --------------------------------
 
-question = st.chat_input(
-    "Ask something about your PDF..."
+submitted = st.chat_input(
+    "Type or speak your question...",
+    accept_audio=True
 )
+
+question = None
+
+if submitted:
+    question = submitted.text.strip()  # typed text
+
+    # If nothing was typed, use the recording
+    if not question and submitted.audio:
+        with st.spinner("Listening..."):
+            segments, _ = load_whisper().transcribe(
+                read_wav(submitted.audio.getvalue()),
+                language="en"
+            )
+            question = " ".join(s.text.strip() for s in segments).strip()
+
+        if question:
+            st.info(f"You said: {question}")
+        else:
+            st.warning("I couldn't hear anything. Please record again.")
 
 
 if question:

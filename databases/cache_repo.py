@@ -27,6 +27,17 @@ def _connect():
     """)
     return connection
 
+FAILED_PHRASES = (
+    "couldn't find", "could not find", "not available", "unavailable",
+    "not mentioned", "does not mention", "doesn't mention",
+    "not provided", "does not contain", "doesn't contain",
+    "no information", "i don't know", "i do not know",
+)
+
+
+def is_failed_answer(answer):
+    text = answer.lower().replace("’", "'")
+    return any(phrase in text for phrase in FAILED_PHRASES)
 
 def get_cached(question, version):
     connection = _connect()
@@ -36,12 +47,14 @@ def get_cached(question, version):
     ).fetchone()
     connection.close()
 
-    if row is None:
+    if row is None or is_failed_answer(row["answer"]):
         return None
     return {"answer": row["answer"], "documents": json.loads(row["sources"])}
 
 
 def save_cached(question, version, answer, documents):
+    if is_failed_answer(answer):
+        return
     sources = [{"filename": d["filename"], "page": d["page"]} for d in documents]
     connection = _connect()
     connection.execute(
