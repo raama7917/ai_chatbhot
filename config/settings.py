@@ -8,6 +8,8 @@ base_dir = Path(__file__).resolve().parent.parent
 # load environment variables from .env file
 load_dotenv(dotenv_path=base_dir / '.env')
 
+OLLAMA_VISION_MODEL = os.getenv('OLLAMA_VISION_MODEL', 'gemma4')
+
 # Ollama API Configuration
 OLLAMA_HOST = os.getenv(
     'OLLAMA_HOST',

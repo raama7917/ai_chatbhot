@@ -96,67 +96,7 @@ def load_history():
 
 with st.sidebar:
 
-    st.header("📄 Document Upload")
-
-    uploaded_file = st.file_uploader(
-        "Choose a PDF",
-        type=["pdf"]
-    )
-
-    if st.button(
-        "Process PDF",
-        use_container_width=True
-    ):
-
-        
-        if uploaded_file:
-
-            try:
-                with st.spinner("Processing PDF..."):
-
-                    response = requests.post(
-                        f"{BACKEND_URL}/api/upload",
-                        files={
-                            "file": (
-                                uploaded_file.name,
-                                uploaded_file.getvalue(),
-                                "application/pdf"
-                            )
-                        },
-                        timeout=300
-                    )
-
-                    # Check backend response
-                    if response.status_code != 200:
-                        st.error(f"Backend Error: {response.status_code}")
-                        st.code(response.text)
-                        st.stop()
-
-                    result = response.json()
-
-                st.success(result.get("message", "PDF uploaded successfully!"))
-
-                st.write(f"Pages: {result.get('pages', 'N/A')}")
-                st.write(f"Chunks: {result.get('chunks', 'N/A')}")
-
-            except requests.exceptions.Timeout:
-                st.error("Upload timed out. Please try again.")
-
-            except requests.exceptions.ConnectionError:
-                st.error("Cannot connect to FastAPI backend.")
-
-            except requests.exceptions.RequestException as error:
-                st.error(f"Upload failed: {error}")
-
-            except ValueError:
-                st.error("Backend returned an invalid JSON response.")
-
-        else:
-            st.warning("Please select a PDF.")
-
-
-
-    st.divider()
+    st.header("Chat")
 
     if st.button(
         "Clear Conversation",
@@ -194,22 +134,83 @@ for message in messages:
 
         st.markdown(message["message"])
 
+#--------------------------------
+#for image process
+#--------------------------------
+
+for prompt, image_bytes in st.session_state.get("generated", []):
+    with st.chat_message("assistant"):
+        st.image(image_bytes, caption=prompt)
+
 
 # --------------------------------
 # User chat input
 # --------------------------------
 
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
+
+# Show the attached image, with a way to remove it
+if st.session_state.get("image"):
+    left, right = st.columns([6, 1])
+    left.caption(f"Image attached: {st.session_state.image['name']}. Questions are about this image.")
+    if right.button("Remove"):
+        st.session_state.pop("image")
+        st.rerun()
+
 submitted = st.chat_input(
-    "Type or speak your question...",
+    "Type, attach a file, or speak...",
+    accept_file=True,
+    file_type=["pdf", "docx", "txt", "png", "jpg", "jpeg"],
     accept_audio=True
 )
 
 question = None
 
 if submitted:
-    question = submitted.text.strip()  # typed text
+    question = submitted.text.strip()
+    attached_image = False
 
-    # If nothing was typed, use the recording
+    for attached in submitted.files:
+
+        if attached.name.lower().endswith(IMAGE_EXTENSIONS):
+            st.session_state.image = {
+                "name": attached.name,
+                "type": attached.type or "image/png",
+                "bytes": attached.getvalue()
+            }
+            attached_image = True
+
+        else:
+            st.session_state.pop("image", None)
+
+            with st.spinner(f"Reading {attached.name}..."):
+                try:
+                    reply = requests.post(
+                        f"{BACKEND_URL}/api/upload",
+                        files={"file": (
+                            attached.name,
+                            attached.getvalue(),
+                            attached.type or "application/octet-stream"
+                        )},
+                        timeout=300
+                    )
+                except requests.RequestException as error:
+                    st.error(f"Upload failed: {error}")
+                    question = None
+                    continue
+
+            if reply.status_code != 200:
+                st.error(f"Could not read {attached.name}")
+                st.code(reply.text)
+                question = None
+            elif not question:
+                st.success(f"{attached.name} is ready. Now ask your question.")
+
+    # Image sent without a question: show the "attached" line
+    if attached_image and not question:
+        st.rerun()
+
+    # Voice question, if nothing was typed
     if not question and submitted.audio:
         with st.spinner("Listening..."):
             segments, _ = load_whisper().transcribe(
@@ -223,8 +224,40 @@ if submitted:
         else:
             st.warning("I couldn't hear anything. Please record again.")
 
+#--------------------------------
+# for image question
+#--------------------------------
 
-if question:
+IMAGE_WORDS = ("generate image", "generate an image", "create image", "create an image",
+               "make an image", "draw ", "generate a picture", "create a picture")
+
+if question and any(w in question.lower() for w in IMAGE_WORDS):
+    with st.spinner("Generating image..."):
+        reply = requests.post(f"{BACKEND_URL}/api/generate-image",
+                              json={"prompt": question}, timeout=150)
+    if reply.status_code == 200:
+        st.session_state.setdefault("generated", []).append((question, reply.content))
+        st.rerun()
+    else:
+        st.error(reply.json().get("detail", reply.text))
+    question = None
+
+elif question and st.session_state.get("image"):
+    img = st.session_state.image
+    with st.spinner("Looking at the image..."):
+        reply = requests.post(
+            f"{BACKEND_URL}/api/ask-image",
+            data={"question": question, "session_id": st.session_state.session_id},
+            files={"file": (img["name"], img["bytes"], img["type"])},
+            timeout=300
+        )
+    if reply.status_code == 200:
+        st.rerun()
+    st.error(reply.json().get("detail", reply.text))
+    question = None
+
+
+elif question:
 
     try:
 
@@ -285,3 +318,6 @@ if question:
             st.code(error.response.text)
         else:
             st.error(f"Unable to get response: {error}")
+
+
+    

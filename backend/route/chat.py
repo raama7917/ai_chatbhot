@@ -4,12 +4,17 @@ from rag.vector_storage import get_collection
 import shutil
 import uuid
 
+from backend.services.llm_service import describe_image
+import re
+from urllib.parse import quote
+
 from pathlib import Path
 
 import httpx
 import ollama
 from fastapi import (
     APIRouter,
+    Form,
     UploadFile,
     File,
     HTTPException
@@ -265,3 +270,64 @@ def delete_chat_history(session_id: str):
     return {
         "message": "Chat history cleared."
     }
+
+
+#image question API
+
+
+@router.post("/ask-image")
+def ask_image(
+    question: str = Form(...),
+    session_id: str = Form("default"),
+    file: UploadFile = File(...)
+):
+    if not (file.content_type or "").startswith("image/"):
+        raise HTTPException(status_code=400, detail="Please upload an image.")
+
+    data = file.file.read()
+
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image must be under 10 MB.")
+
+    try:
+        answer = describe_image(question, data)
+    except Exception as error:
+        raise HTTPException(status_code=500, detail=f"Image error: {error}")
+
+    save_messages(session_id, "user", f"[Image: {file.filename}] {question}")
+    save_messages(session_id, "assistant", answer)
+
+    return {"answer": answer}
+
+
+class ImageRequest(BaseModel):
+    prompt: str
+
+
+@router.post("/generate-image")
+def generate_image(request: ImageRequest):
+    # Remove phrases like "generate an image of"
+    prompt = re.sub(
+        r"^(please\s+)?(generate|create|make|draw)\s+(me\s+)?(an?\s+)?(image|picture|photo)?\s*(of\s+)?",
+        "", request.prompt.strip(), flags=re.I
+    ) or request.prompt
+
+    try:
+        result = httpx.get(
+            "https://image.pollinations.ai/prompt/" + quote(prompt),
+            params={"width": 768, "height": 768},
+            timeout=120,
+            follow_redirects=True
+        )
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=502, detail=f"Image service unreachable: {error}")
+
+    if result.status_code == 402:
+        raise HTTPException(status_code=429, detail="Free limit reached. Wait a minute and try again.")
+
+    content_type = result.headers.get("content-type", "")
+
+    if result.status_code != 200 or not content_type.startswith("image"):
+        raise HTTPException(status_code=502, detail="The image service didn't return an image.")
+
+    return httpx.Response(content=result.content, media_type=content_type)

@@ -3,9 +3,12 @@ import ollama
 
 from config.settings import (
     OLLAMA_HOST,
-    OLLAMA_MODEL
+    OLLAMA_MODEL,
+    OLLAMA_VISION_MODEL,
 )
+import io
 
+from PIL import Image
 
 _ollama_client = ollama.Client(
     host=OLLAMA_HOST,
@@ -57,4 +60,26 @@ def generate_answer(question, retrieved_documents, history):
         keep_alive="30m"  
     )
 
+    return response.message.content
+
+
+def shrink_image(data, max_side=640):
+    image = Image.open(io.BytesIO(data)).convert("RGB")
+    image.thumbnail((max_side, max_side))
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=85)
+    return buffer.getvalue()
+
+
+def describe_image(question, image_bytes):
+    response = _ollama_client.chat(
+        model=OLLAMA_VISION_MODEL,
+        messages=[{
+            "role": "user",
+            "content": question + "\n\nAnswer briefly.",
+            "images": [shrink_image(image_bytes)]
+        }],
+        options={"num_predict": 250},  # caps answer length
+        keep_alive="30m"               # no reload between questions
+    )
     return response.message.content
