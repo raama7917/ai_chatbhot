@@ -13,7 +13,7 @@ from urllib.parse import quote
 from pathlib import Path
 
 import httpx
-import ollama
+# import ollama
 from fastapi import (
     APIRouter,
     Form,
@@ -27,8 +27,6 @@ from pydantic import BaseModel
 
 from config.settings import (
     GROQ_MODEL,
-    OLLAMA_HOST,
-    OLLAMA_MODEL,
     UPLOAD_DIR
 )
 
@@ -204,38 +202,34 @@ def chat(request: ChatRequest):
             "sources": sources
         }
 
-    except ConnectionError as error:
+    except groq.RateLimitError as error:
         raise HTTPException(
-            status_code=503,
-            detail=(
-                f"Cannot connect to Ollama at {OLLAMA_HOST}. "
-                "Make sure the Ollama app/server is running."
-            )
+            status_code=429,
+            detail="Groq rate limit reached. Wait a minute and try again."
         ) from error
 
-    except httpx.TimeoutException as error:
+    except groq.AuthenticationError as error:
+        raise HTTPException(
+            status_code=401,
+            detail="Groq rejected the API key. Check GROQ_API_KEY in .env."
+        ) from error
+
+    except groq.APITimeoutError as error:
         raise HTTPException(
             status_code=504,
-            detail="Ollama did not finish generating an answer in time."
+            detail="Groq did not answer in time."
         ) from error
 
-    except ollama.ResponseError as error:
-        upstream_status = error.status_code
-        status_code = (
-            upstream_status
-            if 400 <= upstream_status < 500
-            else 502
-        )
-        if upstream_status == 404:
-            detail = (
-                f"Ollama model '{OLLAMA_MODEL}' was not found. "
-                f"Run `ollama pull {OLLAMA_MODEL}`."
-            )
-        else:
-            detail = f"Ollama request failed ({upstream_status}): {error.error}"
+    except groq.APIConnectionError as error:
         raise HTTPException(
-            status_code=status_code,
-            detail=detail
+            status_code=503,
+            detail="Cannot reach Groq. Check your internet connection."
+        ) from error
+
+    except groq.APIStatusError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Groq request failed ({error.status_code}): {error.message}"
         ) from error
 
 

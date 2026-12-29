@@ -18,6 +18,8 @@ from backend.services.llm_service import generate_answer
 
 from rag.retriever import retrieve
 
+from databases.cache_repo import is_failed_answer
+
 MAX_RETRIES = 2
 
 # llm = ChatOllama(
@@ -112,6 +114,9 @@ def generate_node(state: RAGState) -> dict:
     answer = generate_answer(
         state["question"], state["documents"], state["history"]
     )
+    if is_failed_answer(answer):
+        print("GRAPH: PDF had no answer, trying web")
+        return not_found_node(state)
     return {"answer": answer}
 
 
