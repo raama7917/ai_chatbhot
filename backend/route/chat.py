@@ -169,7 +169,8 @@ def chat(request: ChatRequest):
             result = run_rag(question, history)
 
             # Don't save "not found" replies
-            if cacheable and result["documents"]:
+            if (cacheable and result["documents"]
+                and not result["answer"].startswith("(From web search)")):
                 save_cached(question, version, result["answer"], result["documents"])
 
         answer = result["answer"]
