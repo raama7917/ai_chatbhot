@@ -4,6 +4,8 @@ from rag.vector_storage import get_collection
 import shutil
 import uuid
 
+import groq
+
 from backend.services.llm_service import describe_image
 import re
 from urllib.parse import quote
@@ -24,6 +26,7 @@ import hashlib
 from pydantic import BaseModel
 
 from config.settings import (
+    GROQ_MODEL,
     OLLAMA_HOST,
     OLLAMA_MODEL,
     UPLOAD_DIR
@@ -156,7 +159,7 @@ def chat(request: ChatRequest):
         )
 
                 # Changes when the model or number of stored chunks changes
-        version = f"{OLLAMA_MODEL}:{get_collection().count()}"
+        version = f"{GROQ_MODEL}:{get_collection().count()}"
         cacheable = is_cacheable(question)
 
         result = get_cached(question, version) if cacheable else None
@@ -235,6 +238,25 @@ def chat(request: ChatRequest):
             detail=detail
         ) from error
 
+
+    except groq.RateLimitError as error:
+        raise HTTPException(
+            status_code=429,
+            detail="Groq rate limit reached. Wait a minute and try again."
+        ) from error
+
+    except groq.AuthenticationError as error:
+        raise HTTPException(
+            status_code=401,
+            detail="Groq rejected the API key. Check GROQ_API_KEY in .env."
+        ) from error
+
+    except groq.APIConnectionError as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Cannot reach Groq. Check your internet connection."
+        ) from error
+    
     except Exception as error:
 
         raise HTTPException(

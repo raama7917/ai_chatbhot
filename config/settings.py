@@ -20,6 +20,13 @@ OLLAMA_MODEL = os.getenv(
     'llama3.2:3b'
 )
 
+#--------------------------------Groq API Configuration--------------------------------
+GROQ_API_KEY = os.getenv('GROQ_API_KEY', '')
+GROQ_MODEL = os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b')
+GROQ_VISION_MODEL = os.getenv(
+    'GROQ_VISION_MODEL', 'meta-llama/llama-4-scout-17b-16e-instruct'
+)
+
 #Embedding model
 EMBEDDING_MODEL = os.getenv(
     'EMBEDDING_MODEL', 

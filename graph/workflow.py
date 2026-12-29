@@ -6,21 +6,26 @@ from ddgs import DDGS
 import os
 import httpx
 
-from langchain_ollama import ChatOllama
+#ollama import
+# from langchain_ollama import ChatOllama
+# from config.settings import OLLAMA_HOST, OLLAMA_MODEL
+
+from backend.services.llm_service import generate_answer, chat_text
+
 from langgraph.graph import END, START, StateGraph
 
 from backend.services.llm_service import generate_answer
-from config.settings import OLLAMA_HOST, OLLAMA_MODEL
+
 from rag.retriever import retrieve
 
 MAX_RETRIES = 2
 
-llm = ChatOllama(
-    model=OLLAMA_MODEL,
-    base_url=OLLAMA_HOST,
-    temperature=0,
-    client_kwargs={"timeout": 180},
-)
+# llm = ChatOllama(
+#     model=OLLAMA_MODEL,
+#     base_url=OLLAMA_HOST,
+#     temperature=0,
+#     client_kwargs={"timeout": 180},
+# )
 
 
 # Data shared between the steps
@@ -34,7 +39,9 @@ class RAGState(TypedDict):
 
 
 def ask(prompt: str) -> str:
-    return llm.invoke(prompt).content.strip()
+    return chat_text(
+        [{"role": "user", "content": prompt}], temperature=0
+    ).strip()
 
 
 # Step 1: turn a follow-up into a full question
